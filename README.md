@@ -22,7 +22,7 @@ npm run format        # 格式化
 npm run check         # 类型检查、生产构建
 ```
 
-新增页面放在 `src/pages`，并在 `config/routes.ts` 注册。`src/layouts/index.tsx` 是新的基础布局，未使用旧 ProLayout。
+当前 `config/routes.ts` 为空，旧页面和布局已清理。后续新增页面放在 `src/pages`，再按需注册路由。
 
 请求后端接口和读取本地 JSON 文件使用不同客户端，示例见[数据请求说明](docs/数据请求.md)。
 
@@ -38,6 +38,9 @@ npm run check         # 类型检查、生产构建
 | React / React DOM | 19.3.1  |
 | Axios             | 1.21.1  |
 | Day.js            | 1.11.23 |
+| ECharts            | 6.1.0   |
+| echarts-for-react  | 3.1.0   |
+| Decimal.js         | 10.6.0  |
 | Vitest            | 5.1.2   |
 | Prettier          | 3.10.1  |
 
@@ -47,10 +50,7 @@ Umi Max 自带的部分内部插件仍有旧 peerDependencies 声明，因此 `.
 
 ## 页面与公共组件
 
-- `/home`：首页。
-- `/table`：表格页面。
-- `/settings`：配置页面。
-- 404：未匹配路由时显示的兜底页面。
+当前没有已注册的业务页面，后续页面由业务按需添加到 `src/pages` 并注册到 `config/routes.ts`。
 
 从原项目迁移并适配的组件：`DndTable`、`NButton`、`NButtonBox`、`DraftIcon`、`DragLine`、`HorizontalDrag`、`VerticalDrag`、`RightMenu`、`TipsModal`、`OperateQueryUI`、`XmlViewer`、`SliderBtns`、`DatePicker`。`DatePicker` 改用 Ant Design 6 原生组件，`DndTable` 单元格编辑已移除播出状态等业务判断。
 
