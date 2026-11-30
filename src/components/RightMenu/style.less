@@ -1,0 +1,83 @@
+.contextMenu-wrap {
+  z-index: 999999;
+  position: fixed;
+  box-shadow: 0px 2px 20px 0px rgba(0, 0, 0, 0.18);
+  border-radius: 4px;
+
+  .contextMenu-wrap_1 {
+    position: absolute;
+    right: 0;
+    top: 0;
+    visibility: hidden;
+    opacity: 0;
+    z-index: -1;
+    // display: none;
+    transform: translateX(100%);
+    box-shadow: 0px 2px 20px 0px rgba(0, 0, 0, 0.18);
+    border-radius: 4px;
+    max-height: calc(5 * 32px);
+    overflow-y: auto;
+  }
+
+  .contextMenu-option_0,
+  .contextMenu-option_1 {
+    position: relative;
+
+    .more {
+      display: block;
+      position: absolute;
+      right: 0;
+      top: 50%;
+      transform: translateY(-50%);
+    }
+
+    button {
+      text-align: left;
+
+      span {
+        margin-left: 0;
+      }
+
+      svg {
+        width: 12px;
+        height: 12px;
+        margin-right: 6px;
+      }
+    }
+
+    &:hover {
+      > .right_menu_btn {
+        button:not([disabled]) {
+          svg {
+          }
+        }
+      }
+    }
+
+    :global {
+      .ant-btn {
+        width: 100%;
+        justify-content: start;
+      }
+
+      .ant-popover-inner {
+        min-width: 230px;
+      }
+    }
+  }
+
+  .contextMenu-option_0 {
+    &:hover .contextMenu-wrap_1 {
+      // display: block;
+      visibility: initial;
+      opacity: 1;
+      z-index: 9;
+    }
+  }
+
+  .right_menu_btn {
+    svg {
+      fill: currentColor;
+    }
+  }
+}

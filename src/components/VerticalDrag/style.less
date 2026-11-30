@@ -1,0 +1,49 @@
+.drag-box {
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  .drag-top {
+    position: relative;
+
+    .drag-bar {
+      /*主要靠这个属性拖拽*/
+      resize: vertical;
+      opacity: 0;
+      overflow: scroll;
+    }
+
+    /* 拖拽线 */
+    .drag-line {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      border-bottom: 0px solid currentColor;
+      border-top: 5px solid currentColor;
+      pointer-events: none;
+    }
+
+    .drag-bar:hover ~ .drag-line {
+      border-top: 5px dashed skyblue;
+    }
+
+    .drag-bar::-webkit-scrollbar {
+      height: 10px;
+    }
+
+    .drag-top-content {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 5px;
+      overflow-x: hidden;
+    }
+  }
+
+  .drag-bottom {
+    box-sizing: border-box;
+    overflow-y: auto;
+  }
+}

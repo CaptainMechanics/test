@@ -1,0 +1,260 @@
+.drag-btn {
+  position: relative;
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  transition:
+    color 0.3s,
+    background 0.3s;
+
+  .arrow {
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 24px;
+    transition:
+      color 0.3s,
+      background 0.3s;
+  }
+
+  .drops {
+    display: flex;
+
+    span {
+      display: block;
+      width: 5px;
+      height: 5px;
+      border-radius: 2.5px;
+    }
+  }
+
+  &.drag-btn-collapse {
+    cursor: pointer;
+    &.hide-after-collapse {
+      display: none;
+    }
+  }
+
+  &-horizontal {
+    width: 100%;
+    height: 10px;
+    &.drag-active {
+      cursor: ns-resize;
+      .arrow {
+        display: none !important;
+      }
+    }
+    .drops {
+      align-items: center;
+      height: 100%;
+
+      span {
+        margin: 0 5px;
+      }
+    }
+
+    &:not(.drag-btn-collapse) {
+      .arrow {
+        position: absolute;
+        display: none;
+        border-radius: 0px 4px 4px 0;
+        box-shadow: 3px 1px 6px 0 rgba(0, 0, 0, 0.08);
+        cursor: pointer;
+        &:hover {
+        }
+      }
+      &:hover {
+        cursor: ns-resize;
+      }
+    }
+    &.drag-btn-collapse {
+      height: 18px;
+      .drops {
+        display: none;
+      }
+      &:hover {
+        .arrow {
+        }
+      }
+    }
+  }
+
+  &-vertical {
+    width: 10px;
+    height: 100%;
+    &.drag-active {
+      cursor: ew-resize;
+      .arrow {
+        display: none !important;
+      }
+    }
+    .drops {
+      flex-direction: column;
+
+      span {
+        margin: 5px 0;
+      }
+    }
+
+    &:not(.drag-btn-collapse) {
+      .arrow {
+        position: absolute;
+        display: none;
+        border-radius: 0px 4px 4px 0;
+        box-shadow: 3px 1px 6px 0 rgba(0, 0, 0, 0.08);
+        cursor: pointer;
+        &:hover {
+        }
+      }
+      &:hover {
+        cursor: ew-resize;
+      }
+    }
+    &.drag-btn-collapse {
+      width: 18px;
+      .drops {
+        display: none;
+      }
+      &:hover {
+        .arrow {
+        }
+      }
+    }
+  }
+
+  &:hover {
+    &:not(.drag-btn-collapse):not(.icon) {
+      .arrow {
+        display: flex;
+      }
+    }
+  }
+  &.toLeft {
+    .arrow {
+      right: -18px;
+      transform: rotate(0deg);
+    }
+    &.drag-btn-collapse {
+      .arrow {
+        left: -18px;
+        transform: rotate(180deg);
+      }
+    }
+  }
+  &.toRight {
+    .arrow {
+      left: -18px;
+      transform: rotate(180deg);
+    }
+    &.drag-btn-collapse {
+      .arrow {
+        transform: rotate(0deg);
+      }
+    }
+  }
+  &.toTop {
+    .arrow {
+      bottom: -21px;
+      transform: rotate(90deg);
+    }
+    &.drag-btn-collapse {
+      .arrow {
+        transform: rotate(-90deg);
+      }
+    }
+  }
+  &.toBottom {
+    .arrow {
+      top: -21px;
+      transform: rotate(-90deg);
+    }
+    &.drag-btn-collapse {
+      .arrow {
+        transform: rotate(90deg);
+      }
+    }
+  }
+  &.drag-btn-horizontal.toBothSides {
+    .arrow {
+      top: -21px;
+      transform: rotate(-90deg);
+      &:nth-child(3) {
+        top: auto;
+        bottom: -21px;
+        transform: rotate(90deg);
+      }
+    }
+  }
+  &.drag-btn-vertical.toBothSides {
+    .arrow {
+      right: -18px;
+      transform: rotate(0deg);
+      &:nth-child(3) {
+        right: auto;
+        left: -18px;
+        transform: rotate(180deg);
+      }
+    }
+  }
+  &.toBothSides.in-left,
+  &.toBothSides.in-bottom {
+    .arrow:nth-child(2) {
+      display: none;
+    }
+  }
+  &.toBothSides.in-right,
+  &.toBothSides.in-top {
+    .arrow:nth-child(3) {
+      display: none;
+    }
+  }
+
+  &.icon {
+    &:not(.drag-btn-collapse) {
+      .arrow {
+        display: none;
+      }
+    }
+    &.drag-btn-collapse {
+      .drag-icon {
+        display: none;
+      }
+    }
+    opacity: 1 !important;
+    // background-color: transparent;
+    .drag-icon {
+      position: absolute;
+      &.horizontal-icon {
+        margin-bottom: 10px;
+        .icon-wh(22px,20px);
+      }
+      &.vertical-icon {
+        margin-right: 10px;
+        .icon-wh(20px,22px);
+      }
+      img {
+        -webkit-user-select: none; /* Chrome, Safari, Opera */
+        -moz-user-select: none; /* Firefox */
+        -ms-user-select: none; /* Internet Explorer/Edge */
+        user-select: none; /* Non-prefixed version, currently supported by most browsers */
+        pointer-events: none;
+        -webkit-user-drag: none; /* Chrome, Safari, Opera */
+        user-drag: none;
+      }
+    }
+  }
+
+  .icon-wh(@width,@height) {
+    img {
+      width: @width;
+      height: @height;
+    }
+  }
+}
+
+.hidden-area-drag-click {
+  display: none;
+}

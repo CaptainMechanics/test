@@ -1,0 +1,66 @@
+.no-border {
+  width: auto;
+
+  .ant-btn {
+    border: none;
+    background: transparent;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    box-shadow: none;
+  }
+}
+
+.no-border-frontAndBackIcon {
+  .ant-btn {
+    border: none;
+    background: transparent;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    box-shadow: none;
+  }
+
+  .title {
+    margin-inline-end: 5px;
+    margin-inline-start: 5px;
+  }
+}
+
+.rtr-tag-button {
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 400;
+  padding: 2px 5px;
+  text-align: center;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+  }
+
+  &.rtr-tag-button-highlight {
+  }
+
+  &.rtr-tag-button-dark {
+  }
+}
+
+.draft-button {
+  .dropdown-container {
+    display: flex;
+    margin-right: 20px;
+
+    .anticon-caret-down {
+      margin-left: -12px;
+    }
+
+    .ant-btn.ant-btn-default:not(:disabled):not(.ant-btn-disabled) {
+      &:hover {
+      }
+    }
+
+    // :where(.css-dev-only-do-not-override-xd605h).ant-btn-default:not(:disabled):not(.ant-btn-disabled):hover{
+    // }
+  }
+}

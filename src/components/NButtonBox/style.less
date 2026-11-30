@@ -1,0 +1,26 @@
+.rtr-button-box {
+  display: flex;
+  margin-bottom: 10px;
+  align-items: center;
+
+  .az4-draft-button {
+    position: relative;
+
+    &:not(:last-child):after {
+      content: '';
+      display: block;
+      width: 1px;
+      /* 控制边框的宽度 */
+      height: 18px;
+      /* 控制边框的高度 */
+      /* 设置边框颜色 */
+      position: absolute;
+      top: 20%;
+      right: 0;
+    }
+  }
+
+  // button {
+  //     margin-right: 14px;
+  // }
+}

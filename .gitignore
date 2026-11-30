@@ -1,0 +1,8 @@
+node_modules/
+dist/
+src/.umi/
+src/.umi-production/
+.env.local
+.env.*.local
+coverage/
+*.log
