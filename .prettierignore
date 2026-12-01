@@ -1,5 +1,8 @@
 node_modules
 dist
+.tmp
+data
+release
 src/.umi
 src/.umi-production
 package-lock.json

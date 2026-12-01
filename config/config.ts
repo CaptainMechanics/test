@@ -12,8 +12,7 @@ export default defineConfig({
   initialState: {},
   request: {},
   locale: { default: 'zh-CN', antd: true, baseNavigator: false },
-  // 自有基础布局，避免沿用旧 ProLayout 主题和菜单接口。
-  layout: false,
+  layout: { locale: false, title: '前端开发项目' },
   mfsu: false,
   esbuildMinifyIIFE: true,
   proxy: process.env.API_PROXY_TARGET
