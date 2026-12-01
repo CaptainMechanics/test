@@ -17,6 +17,7 @@ npm run dev
 npm run setup         # 生成 Umi 临时类型和入口
 npm run typecheck     # TypeScript 检查
 npm run build         # 生产打包到 dist
+npm run package:local # Windows x64 便携完整包及页面更新包，输出到 release
 npm run preview       # 预览生产产物
 npm run serve:local   # 使用 dist 和本地 SQLite 服务运行
 npm run format        # 格式化
@@ -24,6 +25,37 @@ npm run check         # 类型检查、生产构建
 ```
 
 ## 本地数据存储与部署
+
+### 便携包与独立数据目录
+
+Windows x64 下执行 `npm run package:local`，会按北京时间生成带构建编号的完整 ZIP 和
+`-page-update.zip` 页面更新包，保存在 `release/`。便携包内置 Node.js，无需安装依赖。
+打包脚本会下载对应 Node.js 版本的开源许可证；离线时可在先执行 `npm run build` 后，
+运行 `node scripts/package.mjs --node-license <对应版本的许可证文件>`。
+
+完整包解压后的结构：
+
+```text
+白糖仓储/
+├─ start.cmd              双击启动
+├─ data/                  数据目录，更新时保留
+│  ├─ inventory.sqlite    业务数据库，首次启动自动创建
+│  └─ backups/            自动备份
+├─ page/                  页面与程序目录，更新时整体替换
+│  ├─ dist/               构建后的页面
+│  ├─ server/             本地服务
+│  ├─ shared/             重量换算模块
+│  └─ runtime/            Node.js 运行环境
+└─ 使用说明.txt
+```
+
+`start.cmd` 固定读取它所在目录下的 `data/`，与 `page/` 分开存放。更新时关闭程序、
+备份完整 `data/`，再把更新包中的 `page/` 整体替换进来，保留原 `data/` 和 `start.cmd`。
+页面更新包只包含 `page/`，不会携带或覆盖业务数据库。数据库升级仍可能在启动后自动备份、
+迁移表结构；原有业务数据保留。
+
+首次使用新包时，若要沿用旧版数据，先关闭旧版并备份，再把旧版完整 `data/` 文件夹复制到
+新版根目录，然后双击 `start.cmd`。完整包默认不附带现有业务数据。源码开发模式仍使用项目根目录的 `data/`。
 
 ### 白糖重量与单位换算
 
