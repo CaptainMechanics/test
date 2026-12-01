@@ -48,13 +48,10 @@ await mkdir(target);
 for (const folder of ['page', 'data']) await mkdir(path.join(target, folder));
 for (const folder of ['server', 'shared', 'runtime']) await mkdir(path.join(page, folder));
 await cp(path.join(projectRoot, 'dist'), path.join(page, 'dist'), { recursive: true });
-for (const file of [
-  'local-server.mjs',
-  'network-clock.mjs',
-  'weight-schema.mjs',
-  'opening-schema.mjs',
-]) {
-  await copyFile(path.join(projectRoot, 'server', file), path.join(page, 'server', file));
+for (const file of await readdir(path.join(projectRoot, 'server'))) {
+  if (file.endsWith('.mjs') && !file.endsWith('.test.mjs')) {
+    await copyFile(path.join(projectRoot, 'server', file), path.join(page, 'server', file));
+  }
 }
 await copyFile(
   path.join(projectRoot, 'shared', 'weight.mjs'),
