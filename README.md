@@ -19,6 +19,7 @@ npm run dev
 npm run setup         # 生成 Umi 临时类型和入口
 npm run typecheck     # TypeScript 检查
 npm run build         # 生产打包到 dist
+npm run package:local # Windows x64 便携完整包及独立页面更新包，输出到 release
 npm run preview       # 预览生产产物
 npm run serve:local   # 使用 dist 和本地 SQLite 服务运行
 npm test              # 重量、SQLite、迁移与网络时间回归测试
@@ -40,7 +41,29 @@ npm run check         # 类型检查、生产构建
 
 `data/` 独立于 `dist/`，重新构建前端不会覆盖数据库。更新程序前关闭旧服务，备份完整 `data/` 文件夹；不要让不同版本同时使用同一个数据库。部署应复制 `dist/`、`server/`、`shared/`、`package.json` 和 `package-lock.json` 等运行文件，在 Node.js 24.15+ 环境执行 `npm ci`；需要迁移已有数据时一并复制 `data/`。
 
-`scripts/start-package.cmd` 是 Windows 测试包的启动模板，打包时放到包根目录作为 `start.cmd`，并提供 `runtime/node.exe`、`dist/`、`server/` 和 `shared/`。它会在服务就绪后打开实际端口的浏览器页面。
+`scripts/start-package.cmd` 是 Windows 便携包的启动模板，打包时放到包根目录作为 `start.cmd`。完整包将数据库与程序分开存放：
+
+```text
+应用目录/
+├─ start.cmd          双击启动，固定读取旁边的 data/
+├─ data/              inventory.sqlite 数据库和 backups/ 备份
+└─ page/              页面、服务程序和运行环境
+   ├─ dist/
+   ├─ server/
+   ├─ shared/
+   └─ runtime/
+```
+
+Windows x64 下执行 `npm run package:local`，会在 `release/` 生成带构建编号的完整 ZIP 和
+`-page-update.zip` 更新包。完整包内置 Node.js，不附带已有业务数据库；更新包只包含 `page/`。
+更新时关闭程序、备份整个 `data/`，再整体替换 `page/`，保留原 `data/` 和 `start.cmd`。
+首次从旧包迁移时，关闭旧程序并备份，将旧包完整 `data/` 复制到新包根目录，然后双击 `start.cmd`。
+启动后自动打开实际端口的浏览器页面。
+
+打包会下载对应 Node.js 版本的开源许可证。离线时先执行 `npm run build`，再执行
+`node scripts/package.mjs --node-license <对应版本的许可证文件>`。
+替换程序文件不会覆盖业务数据库；新程序启动后如需升级表结构，仍可能备份并修改
+`data/inventory.sqlite`。SQLite 的表结构与记录保存在同一数据库文件内，升级前必须保留数据备份。
 
 ### 精确重量计算
 

@@ -8,6 +8,7 @@
     "start": "node scripts/dev.mjs",
     "setup": "max setup",
     "build": "max build",
+    "package:local": "max build && node scripts/package.mjs",
     "preview": "max preview",
     "serve:local": "node server/local-server.mjs --serve-dist",
     "test": "node --test server/*.test.mjs",
