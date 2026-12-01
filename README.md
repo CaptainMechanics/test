@@ -30,7 +30,7 @@ npm run check         # 类型检查、生产构建
 
 ## 从 1130 同步的公共能力
 
-`main` 仅注册参考首页和重量换算示例，未知地址统一返回参考首页。原 `/home`、`/table`、`/settings` 和独立 404 页面已清理；公共组件示例源码保留供接入参考，默认不注册路由。白糖库存概览、品牌管理和变动记录页面保留在业务分支，业务数据不复制到参考分支。
+`main` 仅注册参考首页，未知地址统一返回参考首页。原 `/home`、`/table`、`/settings`、`/weight-conversion` 和独立 404 页面已清理；公共组件示例源码保留供接入参考，默认不注册路由。白糖库存概览、品牌管理和变动记录页面保留在业务分支，业务数据不复制到参考分支。
 
 ### 本地存储与部署
 
@@ -46,7 +46,7 @@ npm run check         # 类型检查、生产构建
 
 `shared/weight.mjs` 与 `shared/weight.d.mts` 提供前后端共用的换算和类型。支持吨、公斤、斤（市斤）、克，默认公斤；1 吨 = 1000 kg，1 kg = 2 斤 = 1000 克。输入字符串经 BigInt 精确转换为整数毫克，最小精度 0.001 克，拒绝负数、低于毫克精度和超出安全整数范围的输入。库存更新由服务端在事务中读取并校验，避免前端余额过期或出库超额。
 
-`WeightFields` 提供表单录入和换算预览，`WeightConverter` 提供快捷弹窗和可嵌入面板；`/weight-conversion` 是独立换算页面。`decimal.js` 随 1130 的依赖同步保留，但当前重量计算使用 BigInt 与安全整数，不依赖 Decimal。旧浏览器数据迁移中的兼容数值处理仍使用 Number。
+`WeightFields` 提供表单录入和换算预览，`WeightConverter` 提供快捷弹窗和可嵌入面板；参考分支保留这些公共组件与重量计算工具，独立换算页面已清理。`decimal.js` 随 1130 的依赖同步保留，但当前重量计算使用 BigInt 与安全整数，不依赖 Decimal。旧浏览器数据迁移中的兼容数值处理仍使用 Number。
 
 ### 网络时间与旧数据迁移
 
@@ -82,7 +82,6 @@ Umi Max 自带的部分内部插件仍有旧 peerDependencies 声明，因此 `.
 ## 页面与公共组件
 
 - `/`：公共能力参考首页，作为固定标签入口。
-- `/weight-conversion`：独立重量换算示例。
 - 未匹配的地址重定向到 `/`；业务分支自行添加所需路由。
 
 从原项目迁移并适配的组件：`DndTable`、`NButton`、`NButtonBox`、`DraftIcon`、`DragLine`、`HorizontalDrag`、`VerticalDrag`、`RightMenu`、`TipsModal`、`OperateQueryUI`、`XmlViewer`、`SliderBtns`、`DatePicker`。`DatePicker` 改用 Ant Design 6 原生组件，`DndTable` 单元格编辑已移除播出状态等业务判断。
