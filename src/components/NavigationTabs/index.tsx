@@ -6,7 +6,7 @@ import routes from '../../../config/routes';
 import HomePage from '@/pages/Home';
 import './index.less';
 
-const HOME_PATH = '/home';
+const HOME_PATH = '/';
 
 // Preserve each route's outlet (including its route context) while its tab stays open.
 function CachedPage({ children }: { children: ReactNode }) {
@@ -55,14 +55,12 @@ export default function NavigationTabs() {
       }}
       items={visiblePaths.map((path) => ({
         key: path,
-        label:
-          path === HOME_PATH ? (
-            <>
-              <HomeOutlined /> 首页
-            </>
-          ) : (
-            routes.find((route) => route.path === path)?.name
-          ),
+        label: (
+          <>
+            {path === HOME_PATH && <HomeOutlined />}
+            {routes.find((route) => route.path === path)?.name}
+          </>
+        ),
         closable: path !== HOME_PATH,
         forceRender: true,
         children: <CachedPage>{path === pathname ? outlet : <HomePage />}</CachedPage>,

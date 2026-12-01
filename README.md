@@ -1,6 +1,8 @@
 # editor-frontend-starter
 
-基于 `C:\Users\wshh\Desktop\Cc\npm\frontend` 整理的新前端初始工程。保留 Umi Max 开发方式，原项目未修改。原业务页面、菜单接口、启动时登录请求和旧主题体系不迁入。
+`main` 定位为公共能力参考分支，供业务分支参考和复用布局、存储、重量计算、网络时间与迁移实现，不承担具体业务页面。
+
+工程基于 `C:\Users\wshh\Desktop\Cc\npm\frontend` 整理，保留 Umi Max 开发方式，原项目未修改。原业务页面、菜单接口、启动时登录请求和旧主题体系不迁入。
 
 ## 开始开发
 
@@ -28,7 +30,7 @@ npm run check         # 类型检查、生产构建
 
 ## 从 1130 同步的公共能力
 
-`main` 保留通用首页、表格、配置项、公共组件示例和 404；未合入白糖库存概览、品牌管理和变动记录业务页面，也未复制业务数据。
+`main` 仅注册参考首页和重量换算示例，未知地址统一返回参考首页。原 `/home`、`/table`、`/settings` 和独立 404 页面已清理；公共组件示例源码保留供接入参考，默认不注册路由。白糖库存概览、品牌管理和变动记录页面保留在业务分支，业务数据不复制到参考分支。
 
 ### 本地存储与部署
 
@@ -79,11 +81,9 @@ Umi Max 自带的部分内部插件仍有旧 peerDependencies 声明，因此 `.
 
 ## 页面与公共组件
 
-- `/home`：首页。
-- `/table`：表格页面。
-- `/settings`：配置页面。
-- `/weight-conversion`：独立重量换算页面。
-- 404：未匹配路由时显示的兜底页面。
+- `/`：公共能力参考首页，作为固定标签入口。
+- `/weight-conversion`：独立重量换算示例。
+- 未匹配的地址重定向到 `/`；业务分支自行添加所需路由。
 
 从原项目迁移并适配的组件：`DndTable`、`NButton`、`NButtonBox`、`DraftIcon`、`DragLine`、`HorizontalDrag`、`VerticalDrag`、`RightMenu`、`TipsModal`、`OperateQueryUI`、`XmlViewer`、`SliderBtns`、`DatePicker`。`DatePicker` 改用 Ant Design 6 原生组件，`DndTable` 单元格编辑已移除播出状态等业务判断。
 

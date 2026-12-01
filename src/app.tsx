@@ -7,11 +7,11 @@ import WeightConverter from './components/WeightConverter';
 import { getAuthorization } from './utils/auth';
 
 export async function getInitialState() {
-  return { appName: '前端开发项目' };
+  return { appName: '公共能力参考' };
 }
 
 export const layout: RunTimeLayoutConfig = () => ({
-  title: '前端开发项目',
+  title: '公共能力参考',
   logo: <AppstoreOutlined style={{ fontSize: 28 }} />,
   layout: 'mix',
   navTheme: 'light',
