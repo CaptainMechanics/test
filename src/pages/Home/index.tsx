@@ -1,20 +1,30 @@
 import ReactECharts from 'echarts-for-react';
 import type { EChartsOption } from 'echarts';
-import { useMemo } from 'react';
-import { Alert } from 'antd';
+import { useMemo, useState } from 'react';
+import { Alert, Select } from 'antd';
 import BusinessDateNotice from '@/components/BusinessDateNotice';
 import { useInventoryData } from '@/services/inventory';
-import { formatWeight } from '../../../shared/weight.mjs';
+import {
+  DEFAULT_WEIGHT_UNIT,
+  WEIGHT_UNITS,
+  formatWeight,
+  milligramsToDecimal,
+  type WeightUnit,
+} from '../../../shared/weight.mjs';
 import './index.less';
 
-function createChartOption(brands: Array<{ name: string; stockMg: number | null }>): EChartsOption {
+function createChartOption(
+  brands: Array<{ name: string; stockMg: number | null }>,
+  unit: WeightUnit,
+): EChartsOption {
+  const symbol = WEIGHT_UNITS.find((item) => item.value === unit)!.symbol;
   return {
     tooltip: {
       trigger: 'axis',
       axisPointer: { type: 'shadow' },
     },
     grid: {
-      top: 24,
+      top: 44,
       right: 24,
       bottom: 32,
       left: 48,
@@ -29,17 +39,20 @@ function createChartOption(brands: Array<{ name: string; stockMg: number | null 
     },
     yAxis: {
       type: 'value',
-      name: '库存重量（kg）',
+      name: `库存重量（${symbol}）`,
+      min: 0,
       nameTextStyle: { color: '#718096', padding: [0, 0, 8, 0] },
       splitLine: { lineStyle: { color: '#edf2f7' } },
       axisLabel: { color: '#718096' },
     },
     series: [
       {
-        name: '当前库存重量（kg）',
+        name: `当前库存重量（${symbol}）`,
         type: 'bar',
         barMaxWidth: 42,
-        data: brands.map((brand) => (brand.stockMg === null ? null : brand.stockMg / 1_000_000)),
+        data: brands.map((brand) =>
+          brand.stockMg === null ? null : Number(milligramsToDecimal(brand.stockMg, unit)),
+        ),
         itemStyle: {
           borderRadius: [6, 6, 0, 0],
           color: '#4f7cff',
@@ -69,6 +82,7 @@ function SummaryCard({
   items,
   tone,
   emptyText,
+  unit,
 }: {
   eyebrow: string;
   title: string;
@@ -76,6 +90,7 @@ function SummaryCard({
   items: Array<{ brand: string; amount: number; weightMg: number | null }>;
   tone: 'increase' | 'decrease';
   emptyText: string;
+  unit: WeightUnit;
 }) {
   return (
     <section className="summary-card">
@@ -94,7 +109,7 @@ function SummaryCard({
                 {tone === 'increase' ? '+' : '-'}
                 {item.weightMg === null
                   ? `${item.amount}（原单位待确认）`
-                  : formatWeight(item.weightMg)}
+                  : formatWeight(item.weightMg, unit)}
               </strong>
             </li>
           ))
@@ -108,7 +123,12 @@ function SummaryCard({
 
 export default function HomePage() {
   const { data, loading, error } = useInventoryData();
-  const chartOption = useMemo(() => createChartOption(data.brands), [data.brands]);
+  const [overviewUnit, setOverviewUnit] = useState<WeightUnit>(DEFAULT_WEIGHT_UNIT);
+  const [chartUnit, setChartUnit] = useState<WeightUnit>(DEFAULT_WEIGHT_UNIT);
+  const chartOption = useMemo(
+    () => createChartOption(data.brands, chartUnit),
+    [data.brands, chartUnit],
+  );
   const currentDate = data.clock.currentDate;
   const todayRecords = currentDate
     ? data.records.filter((record) => record.createdAt.startsWith(`${currentDate} `))
@@ -137,9 +157,18 @@ export default function HomePage() {
           className="home-page__notice"
           type="warning"
           showIcon
-          message="部分旧库存单位待确认，请到品牌管理确认后换算为 kg。"
+          message="部分旧库存单位待确认，请到品牌管理确认原重量单位。"
         />
       )}
+      <div className="home-page__unit-picker">
+        <span id="overview-weight-unit-label">概览重量单位</span>
+        <Select<WeightUnit>
+          aria-labelledby="overview-weight-unit-label"
+          value={overviewUnit}
+          onChange={setOverviewUnit}
+          options={WEIGHT_UNITS}
+        />
+      </div>
       <div className="home-page__top">
         <SummaryCard
           eyebrow="INCREASED"
@@ -148,6 +177,7 @@ export default function HomePage() {
           tone="increase"
           items={todayIncreases}
           emptyText={emptyText}
+          unit={overviewUnit}
         />
         <SummaryCard
           eyebrow="DECREASED"
@@ -156,6 +186,7 @@ export default function HomePage() {
           tone="decrease"
           items={todayDecreases}
           emptyText={emptyText}
+          unit={overviewUnit}
         />
       </div>
 
@@ -165,7 +196,15 @@ export default function HomePage() {
             <span className="summary-card__eyebrow">INVENTORY</span>
             <h2>各品牌当前库存重量</h2>
           </div>
-          <span className="chart-card__badge">统一单位 kg · 实时</span>
+          <div className="chart-card__unit-picker">
+            <span id="chart-weight-unit-label">图表单位</span>
+            <Select<WeightUnit>
+              aria-labelledby="chart-weight-unit-label"
+              value={chartUnit}
+              onChange={setChartUnit}
+              options={WEIGHT_UNITS}
+            />
+          </div>
         </div>
         <div className="chart-card__body">
           <ReactECharts

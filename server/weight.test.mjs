@@ -10,6 +10,9 @@ import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import {
+  DEFAULT_WEIGHT_UNIT,
+  WEIGHT_UNITS,
+  formatWeight,
   toMilligrams,
   milligramsToDecimal,
   convertWeight,
@@ -17,7 +20,14 @@ import {
 } from '../shared/weight.mjs';
 import { upgradeWeightSchema } from './weight-schema.mjs';
 
-test('default kg and warehouse units convert exactly', () => {
+test('warehouse units convert exactly and display defaults to tonnes', () => {
+  assert.equal(DEFAULT_WEIGHT_UNIT, 't');
+  assert.equal(WEIGHT_UNITS[0].value, 't');
+  assert.equal(formatWeight(1_000_000_000), '1 吨');
+  assert.equal(formatWeight(1_000_000_000, 'kg'), '1,000 kg');
+  assert.equal(formatWeight(1_000_000_000, 'jin'), '2,000 斤');
+  assert.equal(formatWeight(1_000_000_000, 'g'), '1,000,000 g');
+  // Low-level conversion defaults retain compatibility with existing kg data.
   assert.equal(toMilligrams('1'), 1_000_000);
   assert.equal(toMilligrams('1', 't'), 1_000_000_000);
   assert.equal(toMilligrams('2', 'jin'), 1_000_000);
@@ -174,6 +184,12 @@ test(
       { brand: '旧品牌', type: 'increase', quantity: '1', unit: 'kg' },
       409,
     );
+    await api(
+      '/api/changes',
+      'PATCH',
+      { id: 'old-in', brand: '旧品牌', type: 'increase', quantity: '1', unit: 'kg' },
+      409,
+    );
     await api('/api/brands/weight-unit', 'PATCH', { name: '旧品牌', unit: 't' });
     inventory = await api('/api/inventory');
     assert.equal(inventory.brands[0].stock, 3000);
@@ -196,7 +212,7 @@ test(
     await api(
       '/api/changes',
       'POST',
-      { brand: '白糖重量测试', type: 'increase', quantity: '0.25' },
+      { brand: '白糖重量测试', type: 'increase', quantity: '0.25', unit: 'kg' },
       201,
     );
     await api(
@@ -228,10 +244,13 @@ test(
       inventory.brands.find((brand) => brand.name === '白糖重量测试').stockMg,
       125_000_001,
     );
-    assert.ok(
-      inventory.records.some(
-        (record) => record.note === '添加品牌时登记的初始入库' && record.weightMg === 500_000_000,
-      ),
+    assert.equal(
+      inventory.brands.find((brand) => brand.name === '白糖重量测试').openingStockMg,
+      500_000_000,
+    );
+    assert.equal(
+      inventory.records.some((record) => record.note === '添加品牌时登记的初始入库'),
+      false,
     );
     for (const [quantity, unit] of [
       ['0', 'kg'],
@@ -262,6 +281,356 @@ test(
     assert.equal(
       inventory.records.find((record) => record.id === 'old-out').createdAt,
       '2026-11-30 10:00',
+    );
+
+    await t.test(
+      'tonnes are the entry default and batch changes preserve row notes atomically',
+      async () => {
+        const brand = await api(
+          '/api/brands',
+          'POST',
+          { name: '批量录入测试', initialQuantity: '1.25' },
+          201,
+        );
+        assert.equal(brand.stockMg, 1_250_000_000);
+        assert.equal(brand.openingStockMg, 1_250_000_000);
+        assert.equal(
+          (await api('/api/inventory')).records.some((record) => record.brand === brand.name),
+          false,
+        );
+        const increased = await api(
+          '/api/changes/batch',
+          'POST',
+          {
+            brand: brand.name,
+            type: 'increase',
+            entries: [
+              { quantity: '0.1', note: '第一车到货' },
+              { quantity: '0.2', note: '第二车到货' },
+            ],
+          },
+          201,
+        );
+        assert.equal(increased.count, 2);
+        assert.equal(increased.weightMg, 300_000_000);
+        let saved = await api('/api/inventory');
+        assert.equal(saved.brands.find((item) => item.id === brand.id).stockMg, 1_550_000_000);
+        const batchRecords = saved.records.filter(
+          (record) =>
+            record.brand === brand.name &&
+            record.createdAt === increased.createdAt &&
+            record.note !== '添加品牌时登记的初始入库',
+        );
+        assert.equal(batchRecords.length, 2);
+        for (const [quantity, note] of [
+          ['0.1', '第一车到货'],
+          ['0.2', '第二车到货'],
+        ]) {
+          const record = batchRecords.find((item) => item.note === note);
+          assert.equal(record.enteredQuantity, quantity);
+          assert.equal(record.enteredUnit, 't');
+          assert.equal(record.weightMg, toMilligrams(quantity, 't'));
+        }
+        const single = await api(
+          '/api/changes',
+          'POST',
+          { brand: brand.name, type: 'increase', quantity: '0.05' },
+          201,
+        );
+        assert.equal(single.weightMg, 50_000_000);
+        await api(
+          '/api/changes/batch',
+          'POST',
+          {
+            brand: brand.name,
+            type: 'decrease',
+            unit: 'jin',
+            entries: [
+              { quantity: '1000', note: '门店甲' },
+              { quantity: '2000', note: '门店乙' },
+            ],
+          },
+          201,
+        );
+        saved = await api('/api/inventory');
+        assert.equal(saved.brands.find((item) => item.id === brand.id).stockMg, 100_000_000);
+        assert.equal(saved.records.find((record) => record.note === '门店乙').enteredUnit, 'jin');
+
+        for (const [payload, status] of [
+          [{ entries: [] }, 400],
+          [{ entries: null }, 400],
+          [{ entries: [{ quantity: '0.01' }, { quantity: '0' }] }, 400],
+          [{ entries: [{ quantity: '0.01' }, null] }, 400],
+          [{ entries: [{ quantity: '0.01' }, { quantity: '-1' }] }, 400],
+          [{ entries: [{ quantity: '0.01' }, { quantity: '0.01', note: 'a'.repeat(81) }] }, 400],
+          [{ unit: 'g', entries: [{ quantity: '1' }, { quantity: '0.0001' }] }, 400],
+          [{ unit: 'bag', entries: [{ quantity: '1' }] }, 400],
+          [{ type: 'invalid', entries: [{ quantity: '1' }] }, 400],
+          [{ brand: '不存在的批量品牌', entries: [{ quantity: '1' }] }, 404],
+          [{ type: 'decrease', entries: [{ quantity: '0.06' }, { quantity: '0.06' }] }, 409],
+          [
+            { unit: 'kg', entries: [{ quantity: '9007199254.740991' }, { quantity: '0.000001' }] },
+            400,
+          ],
+          [{ unit: 'kg', entries: [{ quantity: '9007199254.740991' }] }, 400],
+        ]) {
+          await api(
+            '/api/changes/batch',
+            'POST',
+            { brand: brand.name, type: 'increase', ...payload },
+            status,
+          );
+          const unchanged = await api('/api/inventory');
+          assert.deepEqual(unchanged.brands, saved.brands);
+          assert.deepEqual(unchanged.records, saved.records);
+        }
+        const rowError = await api(
+          '/api/changes/batch',
+          'POST',
+          {
+            brand: brand.name,
+            type: 'increase',
+            entries: [{ quantity: '0.01' }, { quantity: '0' }],
+          },
+          400,
+        );
+        assert.match(rowError.message, /第 2 行/);
+        await stop(child);
+        child = await start();
+        const persisted = await api('/api/inventory');
+        assert.deepEqual(persisted.brands, saved.brands);
+        assert.deepEqual(persisted.records, saved.records);
+        await api(
+          '/api/changes/batch',
+          'POST',
+          {
+            brand: brand.name,
+            type: 'decrease',
+            entries: [
+              { quantity: '0.03', note: '出库一' },
+              { quantity: '0.07', note: '出库二' },
+            ],
+          },
+          201,
+        );
+        assert.equal(
+          (await api('/api/inventory')).brands.find((item) => item.id === brand.id).stockMg,
+          0,
+        );
+        await api('/api/brands', 'DELETE', { id: brand.id });
+        inventory = await api('/api/inventory');
+      },
+    );
+
+    await t.test(
+      'opening stock edits recompute the current balance without creating movement records',
+      async () => {
+        const before = await api('/api/inventory');
+        const brand = await api(
+          '/api/brands',
+          'POST',
+          { name: '期初总库存测试', initialQuantity: '10' },
+          201,
+        );
+        let saved = await api('/api/inventory');
+        assert.equal(brand.stockMg, 10_000_000_000);
+        assert.equal(brand.openingStockMg, 10_000_000_000);
+        assert.deepEqual(saved.records, before.records);
+        await api(
+          '/api/changes',
+          'POST',
+          { brand: brand.name, type: 'increase', quantity: '2', note: '正常入库' },
+          201,
+        );
+        await api(
+          '/api/changes',
+          'POST',
+          { brand: brand.name, type: 'decrease', quantity: '3', note: '正常出库' },
+          201,
+        );
+        saved = await api('/api/inventory');
+        const movements = saved.records;
+        assert.equal(saved.brands.find((item) => item.id === brand.id).stockMg, 9_000_000_000);
+        await api('/api/brands/opening-stock', 'PATCH', { id: brand.id, quantity: '15' });
+        saved = await api('/api/inventory');
+        assert.equal(saved.brands.find((item) => item.id === brand.id).stockMg, 14_000_000_000);
+        assert.equal(
+          saved.brands.find((item) => item.id === brand.id).openingStockMg,
+          15_000_000_000,
+        );
+        assert.deepEqual(saved.records, movements);
+        await api('/api/brands/opening-stock', 'PATCH', {
+          id: brand.id,
+          quantity: '15000',
+          unit: 'kg',
+        });
+        assert.deepEqual((await api('/api/inventory')).records, movements);
+        for (const [values, status] of [
+          [{ quantity: '0' }, 409],
+          [{ quantity: '-1' }, 400],
+          [{ quantity: '0.0000000001' }, 400],
+          [{ quantity: '9007199.254740992' }, 400],
+          [{ unit: 'bag' }, 400],
+          [{ id: 'not-found' }, 404],
+          [{ id: '' }, 400],
+        ]) {
+          await api(
+            '/api/brands/opening-stock',
+            'PATCH',
+            { id: brand.id, quantity: '1', ...values },
+            status,
+          );
+          const unchanged = await api('/api/inventory');
+          assert.deepEqual(unchanged.brands, saved.brands);
+          assert.deepEqual(unchanged.records, saved.records);
+        }
+        await stop(child);
+        child = await start();
+        assert.deepEqual((await api('/api/inventory')).brands, saved.brands);
+        await api(
+          '/api/changes',
+          'POST',
+          { brand: brand.name, type: 'increase', quantity: '1' },
+          201,
+        );
+        const balanced = await api('/api/inventory');
+        assert.equal(balanced.brands.find((item) => item.id === brand.id).stockMg, 15_000_000_000);
+        await api('/api/brands/opening-stock', 'PATCH', { id: brand.id, quantity: '0' });
+        const zero = await api('/api/inventory');
+        assert.equal(zero.brands.find((item) => item.id === brand.id).stockMg, 0);
+        assert.deepEqual(zero.records, balanced.records);
+        await api('/api/brands', 'DELETE', { id: brand.id });
+        inventory = await api('/api/inventory');
+      },
+    );
+
+    await t.test(
+      'record edits apply exact stock differences, preserve dates and roll back both brands on failure',
+      async () => {
+        const source = await api('/api/brands', 'POST', { name: '编辑来源品牌' }, 201);
+        const target = await api('/api/brands', 'POST', { name: '编辑目标品牌' }, 201);
+        for (const [brand, quantity, note] of [
+          [source.name, '5', '待编辑入库'],
+          [source.name, '2', '另一笔入库'],
+          [target.name, '4', '目标品牌入库'],
+        ]) {
+          await api('/api/changes', 'POST', { brand, type: 'increase', quantity, note }, 201);
+        }
+        let saved = await api('/api/inventory');
+        let incoming = saved.records.find((record) => record.note === '待编辑入库');
+        const originalTime = incoming.createdAt;
+        const originalOperator = incoming.operator;
+        const originalCount = saved.records.length;
+        async function edit(record, values) {
+          return api('/api/changes', 'PATCH', {
+            id: record.id,
+            brand: record.brand,
+            type: record.type,
+            quantity: record.enteredQuantity,
+            unit: record.enteredUnit,
+            note: record.note,
+            ...values,
+          });
+        }
+        await edit(incoming, { quantity: '4', note: '入库更正' });
+        saved = await api('/api/inventory');
+        assert.equal(saved.brands.find((brand) => brand.id === source.id).stockMg, 6_000_000_000);
+        incoming = saved.records.find((record) => record.id === incoming.id);
+        assert.equal(incoming.createdAt, originalTime);
+        assert.equal(incoming.operator, originalOperator);
+        assert.equal(saved.records.length, originalCount);
+        await edit(incoming, { quantity: '4000', unit: 'kg', note: '换单位不重复记账' });
+        saved = await api('/api/inventory');
+        assert.equal(saved.brands.find((brand) => brand.id === source.id).stockMg, 6_000_000_000);
+        assert.equal(saved.records.find((record) => record.id === incoming.id).enteredUnit, 'kg');
+        await api(
+          '/api/changes',
+          'POST',
+          { brand: source.name, type: 'decrease', quantity: '1', note: '待编辑出库' },
+          201,
+        );
+        let outgoing = (await api('/api/inventory')).records.find(
+          (record) => record.note === '待编辑出库',
+        );
+        await edit(outgoing, { quantity: '2' });
+        saved = await api('/api/inventory');
+        assert.equal(saved.brands.find((brand) => brand.id === source.id).stockMg, 4_000_000_000);
+        outgoing = saved.records.find((record) => record.id === outgoing.id);
+        await edit(outgoing, { type: 'increase' });
+        saved = await api('/api/inventory');
+        assert.equal(saved.brands.find((brand) => brand.id === source.id).stockMg, 8_000_000_000);
+        outgoing = saved.records.find((record) => record.id === outgoing.id);
+        await edit(outgoing, { brand: target.name });
+        saved = await api('/api/inventory');
+        assert.equal(saved.brands.find((brand) => brand.id === source.id).stockMg, 6_000_000_000);
+        assert.equal(saved.brands.find((brand) => brand.id === target.id).stockMg, 6_000_000_000);
+        incoming = saved.records.find((record) => record.id === incoming.id);
+        await edit(incoming, { quantity: '1', unit: 't' });
+        await api(
+          '/api/changes',
+          'POST',
+          { brand: source.name, type: 'decrease', quantity: '2.5' },
+          201,
+        );
+        incoming = (await api('/api/inventory')).records.find(
+          (record) => record.id === incoming.id,
+        );
+        await edit(incoming, { quantity: '0.75', note: '差额仍可用' });
+        saved = await api('/api/inventory');
+        assert.equal(saved.brands.find((brand) => brand.id === source.id).stockMg, 250_000_000);
+        incoming = saved.records.find((record) => record.id === incoming.id);
+        for (const [values, status] of [
+          [{ quantity: '0.1' }, 409],
+          [{ brand: target.name, quantity: '2' }, 409],
+          [{ quantity: '9007199.254740992' }, 400],
+          [{ quantity: '0' }, 400],
+          [{ quantity: '-1' }, 400],
+          [{ quantity: '0.0000000001' }, 400],
+          [{ note: 'a'.repeat(81) }, 400],
+          [{ brand: '不存在的品牌' }, 404],
+          [{ id: 'not-found' }, 404],
+          [{ id: '' }, 400],
+          [{ type: 'invalid' }, 400],
+        ]) {
+          await api(
+            '/api/changes',
+            'PATCH',
+            {
+              id: incoming.id,
+              brand: incoming.brand,
+              type: incoming.type,
+              quantity: incoming.enteredQuantity,
+              unit: incoming.enteredUnit,
+              note: incoming.note,
+              ...values,
+            },
+            status,
+          );
+          const unchanged = await api('/api/inventory');
+          assert.deepEqual(unchanged.brands, saved.brands);
+          assert.deepEqual(unchanged.records, saved.records);
+        }
+        await stop(child);
+        child = await start();
+        const persisted = await api('/api/inventory');
+        assert.deepEqual(persisted.brands, saved.brands);
+        assert.deepEqual(persisted.records, saved.records);
+        for (const brand of [source, target]) {
+          const current = persisted.brands.find((item) => item.id === brand.id);
+          await api(
+            '/api/changes',
+            'POST',
+            {
+              brand: brand.name,
+              type: 'decrease',
+              quantity: milligramsToDecimal(current.stockMg, 't'),
+            },
+            201,
+          );
+          await api('/api/brands', 'DELETE', { id: brand.id });
+        }
+        inventory = await api('/api/inventory');
+      },
     );
 
     await t.test(

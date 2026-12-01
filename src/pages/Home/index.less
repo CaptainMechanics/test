@@ -10,13 +10,33 @@
 
 .home-page__top,
 .home-page__notice,
+.home-page__unit-picker,
 .chart-card {
   margin-right: 20px;
   margin-left: 20px;
 }
 
 .home-page__top {
-  margin-top: 20px;
+  margin-top: 12px;
+}
+
+.home-page__unit-picker,
+.chart-card__unit-picker {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 10px;
+  color: #718096;
+  font-size: 13px;
+
+  .ant-select {
+    width: 145px;
+  }
+}
+
+.home-page__unit-picker {
+  justify-content: flex-end;
+  margin-top: 16px;
 }
 
 .home-page__notice {
@@ -168,6 +188,7 @@
 
   .home-page__top,
   .home-page__notice,
+  .home-page__unit-picker,
   .chart-card {
     margin-right: 12px;
     margin-left: 12px;
@@ -197,6 +218,10 @@
 
   .chart-card {
     padding: 18px 14px 14px;
+  }
+
+  .chart-card__heading {
+    flex-wrap: wrap;
   }
 
   .chart-card__badge {

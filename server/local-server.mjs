@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 import { DatabaseSync, backup } from 'node:sqlite';
 import { createNetworkClock } from './network-clock.mjs';
 import { upgradeWeightSchema } from './weight-schema.mjs';
-import { toMilligrams } from '../shared/weight.mjs';
+import { upgradeOpeningSchema } from './opening-schema.mjs';
+import { DEFAULT_WEIGHT_UNIT, formatWeight, toMilligrams } from '../shared/weight.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDirectory = path.join(projectRoot, 'dist');
@@ -50,7 +51,8 @@ database.exec(`
     brand_id TEXT PRIMARY KEY REFERENCES brands(id),
     quantity INTEGER NOT NULL DEFAULT 0 CHECK(quantity >= 0),
     updated_at TEXT NOT NULL,
-    weight_mg INTEGER CHECK(weight_mg >= 0)
+    weight_mg INTEGER CHECK(weight_mg >= 0),
+    opening_weight_mg INTEGER CHECK(opening_weight_mg >= 0)
   );
   CREATE TABLE IF NOT EXISTS inventory_changes (
     id TEXT PRIMARY KEY,
@@ -63,12 +65,14 @@ database.exec(`
     note TEXT NOT NULL DEFAULT '',
     weight_mg INTEGER CHECK(weight_mg > 0),
     entered_amount TEXT,
-    entered_unit TEXT
+    entered_unit TEXT,
+    record_kind TEXT NOT NULL DEFAULT 'movement' CHECK(record_kind IN ('movement', 'opening'))
   );
   CREATE INDEX IF NOT EXISTS inventory_changes_brand_id ON inventory_changes(brand_id);
   CREATE INDEX IF NOT EXISTS inventory_changes_created_at ON inventory_changes(created_at);
 `);
 await upgradeWeightSchema(database, dataDirectory);
+await upgradeOpeningSchema(database, dataDirectory);
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -151,7 +155,7 @@ function getInventory() {
   const brands = database
     .prepare(
       `SELECT b.id, b.name, b.created_at AS createdAt,
-              COALESCE(s.quantity, 0) AS stock, s.weight_mg AS stockMg
+              COALESCE(s.quantity, 0) AS stock, s.weight_mg AS stockMg, s.opening_weight_mg AS openingStockMg
        FROM brands b LEFT JOIN stocks s ON s.brand_id = b.id
        ORDER BY b.created_at DESC, b.rowid DESC`,
     )
@@ -160,10 +164,16 @@ function getInventory() {
     .prepare(
       `SELECT id, brand_name AS brand, type, quantity, created_at AS createdAt, operator, note,
               weight_mg AS weightMg, entered_amount AS enteredQuantity, entered_unit AS enteredUnit
-       FROM inventory_changes ORDER BY created_at DESC, rowid DESC`,
+       FROM inventory_changes WHERE record_kind = 'movement' ORDER BY created_at DESC, rowid DESC`,
     )
     .all();
-  return { brands, records, clock: networkClock.getStatus(), weightSchemaVersion: 1 };
+  return {
+    brands,
+    records,
+    clock: networkClock.getStatus(),
+    weightSchemaVersion: 1,
+    openingSchemaVersion: 1,
+  };
 }
 
 function addBrand(input) {
@@ -173,7 +183,7 @@ function addBrand(input) {
   if (database.prepare('SELECT id FROM brands WHERE name = ?').get(name)) {
     throw new HttpError(409, '这个品牌已经存在');
   }
-  const unit = input.unit ?? 'kg';
+  const unit = input.unit ?? DEFAULT_WEIGHT_UNIT;
   const initialWeight = readWeight(input.initialQuantity ?? 0, unit, true);
 
   return withTransaction(() => {
@@ -183,33 +193,57 @@ function addBrand(input) {
       .prepare('INSERT INTO brands (id, name, status, created_at) VALUES (?, ?, ?, ?)')
       .run(id, name, 'active', now);
     database
-      .prepare('INSERT INTO stocks (brand_id, quantity, updated_at, weight_mg) VALUES (?, ?, ?, ?)')
-      .run(id, initialWeight / 1_000_000, now, initialWeight);
-    if (initialWeight > 0) {
-      database
-        .prepare(
-          `INSERT INTO inventory_changes
-        (id, brand_id, brand_name, type, quantity, created_at, operator, note, weight_mg, entered_amount, entered_unit)
-        VALUES (?, ?, ?, 'increase', ?, ?, '库存管理员', '添加品牌时登记的初始入库', ?, ?, ?)`,
-        )
-        .run(
-          randomUUID(),
-          id,
-          name,
-          initialWeight / 1_000_000,
-          now,
-          initialWeight,
-          String(input.initialQuantity),
-          unit,
-        );
-    }
+      .prepare(
+        'INSERT INTO stocks (brand_id, quantity, updated_at, weight_mg, opening_weight_mg) VALUES (?, ?, ?, ?, ?)',
+      )
+      .run(id, initialWeight / 1_000_000, now, initialWeight, initialWeight);
     return {
       id,
       name,
       createdAt: now,
       stock: initialWeight / 1_000_000,
       stockMg: initialWeight,
+      openingStockMg: initialWeight,
     };
+  });
+}
+
+function editOpeningStock(input) {
+  const id = typeof input.id === 'string' ? input.id : '';
+  if (!id) throw new HttpError(400, '请指定要修改的品牌');
+  const unit = input.unit ?? DEFAULT_WEIGHT_UNIT;
+  const opening = readWeight(input.quantity, unit, true);
+  return withTransaction(() => {
+    const brand = database
+      .prepare(
+        'SELECT b.name, s.weight_mg FROM brands b LEFT JOIN stocks s ON s.brand_id = b.id WHERE b.id = ?',
+      )
+      .get(id);
+    if (!brand) throw new HttpError(404, '这个品牌已不存在');
+    if (brand.weight_mg === null) throw new HttpError(409, '请先确认该品牌旧数据的原重量单位');
+    const records = database
+      .prepare(
+        "SELECT type, weight_mg FROM inventory_changes WHERE brand_id = ? AND record_kind = 'movement'",
+      )
+      .all(id);
+    if (records.some((record) => record.weight_mg === null))
+      throw new HttpError(409, '该品牌存在单位待确认的变动记录，请先确认原重量单位');
+    const net = records.reduce(
+      (sum, record) => sum + BigInt(record.weight_mg) * (record.type === 'increase' ? 1n : -1n),
+      0n,
+    );
+    const current = BigInt(opening) + net;
+    if (current < 0n)
+      throw new HttpError(409, '期初总库存过小，按现有出入库记录计算后库存会小于 0');
+    if (current > BigInt(Number.MAX_SAFE_INTEGER))
+      throw new HttpError(400, '修改后的累计库存重量超出可记录范围');
+    const now = localTimestamp();
+    database
+      .prepare(
+        'UPDATE stocks SET opening_weight_mg = ?, weight_mg = ?, quantity = ?, updated_at = ? WHERE brand_id = ?',
+      )
+      .run(opening, Number(current), Number(current) / 1_000_000, now, id);
+    return { ok: true, openingStockMg: opening, stockMg: Number(current) };
   });
 }
 
@@ -234,15 +268,38 @@ function deleteBrand(input) {
 }
 
 function addInventoryChange(input) {
+  return addInventoryChanges({
+    ...input,
+    entries: [{ quantity: input.quantity, note: input.note }],
+  });
+}
+
+function addInventoryChanges(input) {
   const name = typeof input.brand === 'string' ? input.brand : '';
   const type = input.type;
-  const unit = input.unit ?? 'kg';
-  const weight = readWeight(input.quantity, unit);
-  const note = typeof input.note === 'string' ? input.note.trim() : '';
+  const unit = input.unit ?? DEFAULT_WEIGHT_UNIT;
   if (!['increase', 'decrease'].includes(type)) {
     throw new HttpError(400, '请选择增加或减少库存');
   }
-  if (note.length > 80) throw new HttpError(400, '备注最多 80 个字符');
+  if (!Array.isArray(input.entries) || input.entries.length === 0) {
+    throw new HttpError(400, '请至少填写一行库存变动');
+  }
+  const entries = input.entries.map((entry, index) => {
+    try {
+      const weight = readWeight(entry?.quantity, unit);
+      const note = typeof entry?.note === 'string' ? entry.note.trim() : '';
+      if (note.length > 80) throw new HttpError(400, '备注最多 80 个字符');
+      return { weight, note, quantity: String(entry.quantity) };
+    } catch (error) {
+      if (error instanceof HttpError)
+        throw new HttpError(error.status, `第 ${index + 1} 行：${error.message}`);
+      throw error;
+    }
+  });
+  const totalWeight = entries.reduce((sum, entry) => sum + BigInt(entry.weight), 0n);
+  if (totalWeight > BigInt(Number.MAX_SAFE_INTEGER))
+    throw new HttpError(400, '本次合计重量超出可记录范围');
+  const weight = Number(totalWeight);
 
   return withTransaction(() => {
     const brand = database.prepare('SELECT id, name FROM brands WHERE name = ?').get(name);
@@ -258,12 +315,11 @@ function addInventoryChange(input) {
     if (type === 'decrease' && weight > currentStock) {
       throw new HttpError(
         409,
-        `当前库存仅剩 ${currentStock / 1_000_000} kg，无法减少 ${weight / 1_000_000} kg`,
+        `当前库存仅剩 ${formatWeight(currentStock, unit)}，无法减少合计 ${formatWeight(weight, unit)}`,
       );
     }
 
     const now = localTimestamp();
-    const id = randomUUID();
     const nextStock = currentStock + (type === 'increase' ? weight : -weight);
     if (!Number.isSafeInteger(nextStock)) throw new HttpError(400, '累计库存重量超出可记录范围');
     database
@@ -272,26 +328,102 @@ function addInventoryChange(input) {
          ON CONFLICT(brand_id) DO UPDATE SET quantity = excluded.quantity, updated_at = excluded.updated_at, weight_mg = excluded.weight_mg`,
       )
       .run(brand.id, nextStock / 1_000_000, now, nextStock);
-    database
-      .prepare(
-        `INSERT INTO inventory_changes
+    const insertChange = database.prepare(
+      `INSERT INTO inventory_changes
          (id, brand_id, brand_name, type, quantity, created_at, operator, note, weight_mg, entered_amount, entered_unit)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        id,
+    );
+    for (const entry of entries) {
+      insertChange.run(
+        randomUUID(),
         brand.id,
         brand.name,
         type,
-        weight / 1_000_000,
+        entry.weight / 1_000_000,
         now,
         '库存管理员',
+        entry.note,
+        entry.weight,
+        entry.quantity,
+        unit,
+      );
+    }
+    return { ok: true, createdAt: now, weightMg: weight, count: entries.length };
+  });
+}
+
+function editInventoryChange(input) {
+  const id = typeof input.id === 'string' ? input.id : '';
+  if (!id) throw new HttpError(400, '请指定要编辑的变动记录');
+  const name = typeof input.brand === 'string' ? input.brand : '';
+  const type = input.type;
+  if (!['increase', 'decrease'].includes(type)) {
+    throw new HttpError(400, '请选择增加或减少库存');
+  }
+  const unit = input.unit ?? DEFAULT_WEIGHT_UNIT;
+  const weight = readWeight(input.quantity, unit);
+  const note = typeof input.note === 'string' ? input.note.trim() : '';
+  if (note.length > 80) throw new HttpError(400, '备注最多 80 个字符');
+
+  return withTransaction(() => {
+    const original = database.prepare('SELECT * FROM inventory_changes WHERE id = ?').get(id);
+    if (!original) throw new HttpError(404, '这条变动记录已不存在');
+    if (original.record_kind === 'opening')
+      throw new HttpError(409, '该记录已归入期初总库存，请到品牌管理修改期初总库存');
+    if (original.weight_mg === null) {
+      throw new HttpError(409, '这条旧记录的重量单位尚未确认，请先在品牌管理中确认原单位');
+    }
+    const target = database.prepare('SELECT id, name FROM brands WHERE name = ?').get(name);
+    if (!target) throw new HttpError(404, '所选品牌已不存在');
+    const deltas = new Map();
+    const originalEffect = BigInt(original.weight_mg) * (original.type === 'increase' ? 1n : -1n);
+    deltas.set(original.brand_id, -originalEffect);
+    deltas.set(
+      target.id,
+      (deltas.get(target.id) ?? 0n) + BigInt(weight) * (type === 'increase' ? 1n : -1n),
+    );
+    const changes = [];
+    for (const [brandId, delta] of deltas) {
+      const brand = database
+        .prepare(
+          'SELECT b.name, s.weight_mg FROM brands b LEFT JOIN stocks s ON s.brand_id = b.id WHERE b.id = ?',
+        )
+        .get(brandId);
+      if (!brand || brand.weight_mg === null) {
+        throw new HttpError(409, '相关品牌的库存单位尚未确认，请先确认原重量单位');
+      }
+      const nextWeight = BigInt(brand.weight_mg) + delta;
+      if (nextWeight < 0n) {
+        throw new HttpError(409, `修改后“${brand.name}”库存不足，无法保存这次编辑`);
+      }
+      if (nextWeight > BigInt(Number.MAX_SAFE_INTEGER)) {
+        throw new HttpError(400, '修改后的累计库存重量超出可记录范围');
+      }
+      changes.push({ brandId, nextWeight: Number(nextWeight) });
+    }
+    const now = localTimestamp();
+    const updateStock = database.prepare(
+      'UPDATE stocks SET quantity = ?, weight_mg = ?, updated_at = ? WHERE brand_id = ?',
+    );
+    for (const change of changes) {
+      updateStock.run(change.nextWeight / 1_000_000, change.nextWeight, now, change.brandId);
+    }
+    database
+      .prepare(
+        `UPDATE inventory_changes SET brand_id = ?, brand_name = ?, type = ?, quantity = ?, note = ?, weight_mg = ?, entered_amount = ?, entered_unit = ? WHERE id = ?`,
+      )
+      .run(
+        target.id,
+        target.name,
+        type,
+        weight / 1_000_000,
         note,
         weight,
         String(input.quantity),
         unit,
+        id,
       );
-    return { ok: true, createdAt: now, weightMg: weight };
+    return { ok: true, createdAt: original.created_at, weightMg: weight };
   });
 }
 
@@ -331,6 +463,22 @@ async function confirmLegacyWeightUnit(input) {
     );
     for (const record of updates)
       updateRecord.run(record.mg / 1_000_000, record.mg, String(record.quantity), unit, record.id);
+    const movements = database
+      .prepare(
+        "SELECT type, weight_mg FROM inventory_changes WHERE brand_id = ? AND record_kind = 'movement'",
+      )
+      .all(brand.id);
+    const net = movements.reduce(
+      (sum, record) => sum + BigInt(record.weight_mg) * (record.type === 'increase' ? 1n : -1n),
+      0n,
+    );
+    const opening = BigInt(stockMg) - net;
+    database
+      .prepare('UPDATE stocks SET opening_weight_mg = ? WHERE brand_id = ?')
+      .run(
+        opening >= 0n && opening <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(opening) : null,
+        brand.id,
+      );
     return { ok: true, convertedRecords: updates.length };
   });
 }
@@ -423,6 +571,11 @@ async function handleApi(request, response, url) {
     sendJson(response, 200, deleteBrand(await readJson(request)));
     return;
   }
+  if (request.method === 'PATCH' && url.pathname === '/api/brands/opening-stock') {
+    await initialTimeSync;
+    sendJson(response, 200, editOpeningStock(await readJson(request)));
+    return;
+  }
   if (request.method === 'PATCH' && url.pathname === '/api/brands/weight-unit') {
     sendJson(response, 200, await confirmLegacyWeightUnit(await readJson(request)));
     return;
@@ -430,6 +583,16 @@ async function handleApi(request, response, url) {
   if (request.method === 'POST' && url.pathname === '/api/changes') {
     await initialTimeSync;
     sendJson(response, 201, addInventoryChange(await readJson(request)));
+    return;
+  }
+  if (request.method === 'POST' && url.pathname === '/api/changes/batch') {
+    await initialTimeSync;
+    sendJson(response, 201, addInventoryChanges(await readJson(request)));
+    return;
+  }
+  if (request.method === 'PATCH' && url.pathname === '/api/changes') {
+    await initialTimeSync;
+    sendJson(response, 200, editInventoryChange(await readJson(request)));
     return;
   }
   if (request.method === 'POST' && url.pathname === '/api/migrate') {

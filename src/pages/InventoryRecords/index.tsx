@@ -1,6 +1,7 @@
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
+  EditOutlined,
   PlusOutlined,
   ReloadOutlined,
   SearchOutlined,
@@ -24,24 +25,23 @@ import {
 import type { TableColumnsType } from 'antd';
 import { useMemo, useState } from 'react';
 import BusinessDateNotice from '@/components/BusinessDateNotice';
-import WeightFields from '@/components/WeightFields';
-import { formatWeight, sumMilligrams, WEIGHT_UNITS } from '../../../shared/weight.mjs';
+import InventoryChangeFields from '@/components/InventoryChangeFields';
 import {
-  registerInventoryChange,
+  DEFAULT_WEIGHT_UNIT,
+  milligramsToDecimal,
+  formatWeight,
+  sumMilligrams,
+  WEIGHT_UNITS,
+} from '../../../shared/weight.mjs';
+import {
+  registerInventoryChanges,
+  editInventoryRecord,
   useInventoryData,
   type InventoryDirection,
   type InventoryRecord,
-  type WeightUnit,
+  type InventoryChangeFormValues,
 } from '@/services/inventory';
 import './index.less';
-
-type ChangeFormValues = {
-  brand: string;
-  type: InventoryDirection;
-  quantity: string | number;
-  unit: WeightUnit;
-  note?: string;
-};
 
 function MetricCard({
   label,
@@ -71,7 +71,7 @@ function MetricCard({
 }
 
 export default function InventoryRecordsPage() {
-  const [form] = Form.useForm<ChangeFormValues>();
+  const [form] = Form.useForm<InventoryChangeFormValues>();
   const { message } = App.useApp();
   const { data, loading, error } = useInventoryData();
   const records = data.records;
@@ -80,6 +80,8 @@ export default function InventoryRecordsPage() {
     .filter((brand) => brand.stockMg !== null)
     .map((brand) => brand.name);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingRecord, setEditingRecord] = useState<InventoryRecord | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [brandFilter, setBrandFilter] = useState<string>();
   const [typeFilter, setTypeFilter] = useState<InventoryDirection>();
@@ -146,7 +148,7 @@ export default function InventoryRecordsPage() {
       ),
     },
     {
-      title: '变动重量（kg）',
+      title: '变动重量（吨）',
       dataIndex: 'quantity',
       key: 'quantity',
       width: 210,
@@ -155,7 +157,7 @@ export default function InventoryRecordsPage() {
         <span className={`inventory-table__quantity inventory-table__quantity--${record.type}`}>
           {record.type === 'increase' ? '+' : '−'}
           {record.weightMg === null ? `原值 ${value}（单位待确认）` : formatWeight(record.weightMg)}
-          {record.enteredUnit && record.enteredUnit !== 'kg' && (
+          {record.enteredUnit && record.enteredUnit !== DEFAULT_WEIGHT_UNIT && (
             <small style={{ display: 'block' }}>
               原录入：{record.enteredQuantity}{' '}
               {WEIGHT_UNITS.find((unit) => unit.value === record.enteredUnit)?.symbol}
@@ -171,16 +173,52 @@ export default function InventoryRecordsPage() {
       key: 'note',
       render: (value: string) => <span className="inventory-table__note">{value || '—'}</span>,
     },
+    {
+      title: '操作',
+      key: 'actions',
+      width: 100,
+      fixed: 'right',
+      render: (_, record) => (
+        <Button
+          type="link"
+          icon={<EditOutlined />}
+          disabled={loading || !!error || !data.clock.synchronized || record.weightMg === null}
+          onClick={() => openEditModal(record)}
+        >
+          编辑
+        </Button>
+      ),
+    },
   ];
 
   const openModal = () => {
+    setEditingRecord(null);
+    form.resetFields();
     form.setFieldsValue({
       type: 'increase',
-      quantity: undefined,
-      unit: 'kg',
+      unit: DEFAULT_WEIGHT_UNIT,
       brand: undefined,
-      note: '',
+      entries: [{ quantity: undefined, note: '' }],
     });
+    setModalOpen(true);
+  };
+
+  const openEditModal = (record: InventoryRecord) => {
+    if (record.weightMg === null) return;
+    const unit = record.enteredUnit || DEFAULT_WEIGHT_UNIT;
+    form.resetFields();
+    form.setFieldsValue({
+      brand: record.brand,
+      type: record.type,
+      unit,
+      entries: [
+        {
+          quantity: record.enteredQuantity || milligramsToDecimal(record.weightMg, unit),
+          note: record.note,
+        },
+      ],
+    });
+    setEditingRecord(record);
     setModalOpen(true);
   };
 
@@ -190,18 +228,39 @@ export default function InventoryRecordsPage() {
   };
 
   const submitChange = async () => {
-    const values = await form.validateFields();
-    const result = await registerInventoryChange(values);
-    if (!result.ok) {
-      message.error(result.message);
-      return;
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const values = await form.validateFields();
+      const result = editingRecord
+        ? await editInventoryRecord({
+            id: editingRecord.id,
+            brand: values.brand,
+            type: values.type,
+            unit: values.unit,
+            quantity: values.entries[0].quantity!,
+            note: values.entries[0].note,
+          })
+        : await registerInventoryChanges(values);
+      if (!result.ok) {
+        message.error(result.message);
+        return;
+      }
+      closeModal();
+      if (editingRecord) {
+        message.success('变动记录已修改，库存已按差额更新，原登记时间保持不变');
+        return;
+      }
+      message.success(
+        result.createdAt
+          ? `已登记 ${values.entries.length} 条库存变动，登记日期：${result.createdAt.slice(0, 10)}（北京时间）`
+          : `已登记 ${values.entries.length} 条库存变动`,
+      );
+    } catch {
+      // Form fields display validation errors and preserve the current entries.
+    } finally {
+      setSubmitting(false);
     }
-    closeModal();
-    message.success(
-      result.createdAt
-        ? `库存变动已登记，登记日期：${result.createdAt.slice(0, 10)}（北京时间）`
-        : '库存变动已登记',
-    );
   };
 
   const resetFilters = () => {
@@ -217,7 +276,7 @@ export default function InventoryRecordsPage() {
           <div>
             <div className="inventory-page-heading__eyebrow">INVENTORY · ACTIVITY</div>
             <h1>库存变动记录</h1>
-            <p>直接输入出入库重量，默认 Kg，可选吨、斤、克，统一按 kg 统计。</p>
+            <p>默认以吨录入和显示，支持公斤、斤、克；可一次登记多行数量和备注。</p>
           </div>
           <Button
             type="primary"
@@ -291,7 +350,9 @@ export default function InventoryRecordsPage() {
             />
             <Select
               allowClear
+              showSearch={{ optionFilterProp: 'label' }}
               placeholder="全部品牌"
+              notFoundContent="未找到匹配的品牌"
               value={brandFilter}
               onChange={setBrandFilter}
               options={brands.map((brand) => ({ label: brand, value: brand }))}
@@ -316,7 +377,7 @@ export default function InventoryRecordsPage() {
             rowKey="id"
             columns={columns}
             dataSource={visibleRecords}
-            scroll={{ x: 1050 }}
+            scroll={{ x: 1150 }}
             pagination={{
               defaultPageSize: 8,
               showSizeChanger: true,
@@ -334,26 +395,34 @@ export default function InventoryRecordsPage() {
             <span className="inventory-modal__title-icon">
               <SwapOutlined />
             </span>
-            <span>登记库存变动</span>
+            <span>{editingRecord ? '编辑库存变动' : '登记库存变动'}</span>
           </div>
         }
         open={modalOpen}
         onCancel={closeModal}
         onOk={submitChange}
-        okText="确认登记"
+        okText={editingRecord ? '保存修改' : '确认登记'}
+        confirmLoading={submitting}
+        cancelButtonProps={{ disabled: submitting }}
+        closable={!submitting}
+        maskClosable={!submitting}
+        keyboard={!submitting}
         okButtonProps={{ disabled: loading || !!error || !data.clock.synchronized }}
         cancelText="取消"
         destroyOnHidden
-        width={520}
+        width={680}
         className="inventory-change-modal"
       >
         <p className="inventory-modal__description">
-          填写本次品牌库存调整信息，提交后将新增一条变动记录。
+          {editingRecord
+            ? `原登记时间：${editingRecord.createdAt}（北京时间）。保存后按修改差额重新计算库存。`
+            : '选择品牌和增减类型，逐行填写数量及对应备注；一次提交，每行保存一条记录。'}
         </p>
-        <BusinessDateNotice clock={data.clock} mode="entry" />
-        <Form<ChangeFormValues>
+        {!editingRecord && <BusinessDateNotice clock={data.clock} mode="entry" />}
+        <Form<InventoryChangeFormValues>
           form={form}
-          initialValues={{ unit: 'kg' }}
+          initialValues={{ unit: DEFAULT_WEIGHT_UNIT, entries: [{ note: '' }] }}
+          disabled={submitting}
           layout="vertical"
           requiredMark="optional"
         >
@@ -378,22 +447,23 @@ export default function InventoryRecordsPage() {
           >
             <Select
               size="large"
-              placeholder="请选择要调整的品牌"
+              showSearch={{ optionFilterProp: 'label' }}
+              placeholder="输入品牌名称搜索选择"
+              notFoundContent="未找到匹配的品牌"
               options={availableBrands.map((brand) => ({ label: brand, value: brand }))}
             />
           </Form.Item>
-          <WeightFields />
-          <Form.Item label="备注" name="note" rules={[{ max: 80, message: '备注最多 80 个字符' }]}>
-            <Input.TextArea
-              rows={3}
-              maxLength={80}
-              showCount
-              placeholder="例如：新品到货、门店出库（选填）"
-            />
-          </Form.Item>
+          <InventoryChangeFields
+            brands={data.brands}
+            allowMultiple={!editingRecord}
+            checkStock={!editingRecord}
+          />
         </Form>
         <div className="inventory-modal__hint">
-          <SwapOutlined /> 提交后，这条记录会显示在变动明细的顶部。
+          <SwapOutlined />{' '}
+          {editingRecord
+            ? '编辑会更新原记录及相关品牌库存，保留原登记时间。'
+            : '整批校验通过后统一保存，新增记录会显示在变动明细顶部。'}
         </div>
       </Modal>
     </div>

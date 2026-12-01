@@ -1,4 +1,5 @@
 export type WeightUnit = 'kg' | 't' | 'jin' | 'g';
+export const DEFAULT_WEIGHT_UNIT: WeightUnit;
 export const WEIGHT_UNITS: Array<{
   value: WeightUnit;
   label: string;

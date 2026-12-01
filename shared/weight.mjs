@@ -1,6 +1,8 @@
+export const DEFAULT_WEIGHT_UNIT = 't';
+
 export const WEIGHT_UNITS = [
-  { value: 'kg', label: 'Kg（公斤）', symbol: 'kg', factor: 1_000_000, precision: 6 },
   { value: 't', label: '吨（t）', symbol: '吨', factor: 1_000_000_000, precision: 9 },
+  { value: 'kg', label: 'Kg（公斤）', symbol: 'kg', factor: 1_000_000, precision: 6 },
   { value: 'jin', label: '斤（市斤）', symbol: '斤', factor: 500_000, precision: 6 },
   { value: 'g', label: '克（g）', symbol: 'g', factor: 1_000, precision: 3 },
 ];
@@ -56,7 +58,7 @@ export function milligramsToDecimal(value, unit = 'kg') {
   return `${whole}.${fraction}`;
 }
 
-export function formatWeight(value, unit = 'kg') {
+export function formatWeight(value, unit = DEFAULT_WEIGHT_UNIT) {
   if (value === null || value === undefined) return '重量单位待确认';
   const text = milligramsToDecimal(value, unit);
   const [whole, fraction] = text.split('.');

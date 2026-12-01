@@ -1,6 +1,6 @@
 import {
   ArrowDownOutlined,
-  ArrowUpOutlined,
+  EditOutlined,
   DeleteOutlined,
   PlusOutlined,
   SearchOutlined,
@@ -17,7 +17,6 @@ import {
   Input,
   Modal,
   Popconfirm,
-  Radio,
   Row,
   Select,
   Table,
@@ -29,7 +28,9 @@ import BusinessDateNotice from '@/components/BusinessDateNotice';
 import WeightFields from '@/components/WeightFields';
 import {
   WEIGHT_UNITS,
+  DEFAULT_WEIGHT_UNIT,
   formatWeight,
+  milligramsToDecimal,
   sumMilligrams,
   toMilligrams,
 } from '../../../shared/weight.mjs';
@@ -37,23 +38,15 @@ import {
   addInventoryBrand,
   confirmInventoryWeightUnit,
   deleteInventoryBrand,
-  registerInventoryChange,
+  updateBrandOpeningStock,
   useInventoryData,
   type InventoryBrand,
-  type InventoryDirection,
   type WeightUnit,
 } from '@/services/inventory';
 import './index.less';
 
 type BrandFormValues = { name: string; initialQuantity: string | number; unit: WeightUnit };
-type ChangeFormValues = {
-  brand: string;
-  type: InventoryDirection;
-  quantity: string | number;
-  unit: WeightUnit;
-  note?: string;
-};
-
+type OpeningStockFormValues = { quantity: string | number; unit: WeightUnit };
 function SummaryCard({
   label,
   value,
@@ -85,9 +78,10 @@ export default function BrandManagementPage() {
   const { message } = App.useApp();
   const { data, loading, error } = useInventoryData();
   const [brandForm] = Form.useForm<BrandFormValues>();
-  const [changeForm] = Form.useForm<ChangeFormValues>();
+  const [changeForm] = Form.useForm<OpeningStockFormValues>();
   const [brandModalOpen, setBrandModalOpen] = useState(false);
-  const [changeModalOpen, setChangeModalOpen] = useState(false);
+  const [editingBrand, setEditingBrand] = useState<InventoryBrand | null>(null);
+  const [submittingChange, setSubmittingChange] = useState(false);
   const [keyword, setKeyword] = useState('');
   const [legacyBrand, setLegacyBrand] = useState<InventoryBrand | null>(null);
   const [legacyUnit, setLegacyUnit] = useState<WeightUnit>('kg');
@@ -109,13 +103,20 @@ export default function BrandManagementPage() {
   );
   const totalStock = sumMilligrams(data.brands.map((brand) => brand.stockMg));
 
-  const openChangeModal = (brand: string, type: InventoryDirection) => {
-    changeForm.setFieldsValue({ brand, type, quantity: undefined, unit: 'kg', note: '' });
-    setChangeModalOpen(true);
+  const openChangeModal = (brand: InventoryBrand) => {
+    changeForm.resetFields();
+    changeForm.setFieldsValue({
+      unit: DEFAULT_WEIGHT_UNIT,
+      quantity:
+        brand.openingStockMg == null
+          ? undefined
+          : milligramsToDecimal(brand.openingStockMg, DEFAULT_WEIGHT_UNIT),
+    });
+    setEditingBrand(brand);
   };
 
   const closeChangeModal = () => {
-    setChangeModalOpen(false);
+    setEditingBrand(null);
     changeForm.resetFields();
   };
 
@@ -136,18 +137,22 @@ export default function BrandManagementPage() {
   };
 
   const submitChange = async () => {
-    const values = await changeForm.validateFields();
-    const result = await registerInventoryChange(values);
-    if (!result.ok) {
-      message.error(result.message);
-      return;
+    if (submittingChange || !editingBrand) return;
+    setSubmittingChange(true);
+    try {
+      const values = await changeForm.validateFields();
+      const result = await updateBrandOpeningStock(editingBrand.id, values.quantity, values.unit);
+      if (!result.ok) {
+        message.error(result.message);
+        return;
+      }
+      closeChangeModal();
+      message.success('期初总库存已更新，当前库存已重新计算；不新增出入库记录');
+    } catch {
+      // Form fields display validation errors and preserve the current entries.
+    } finally {
+      setSubmittingChange(false);
     }
-    closeChangeModal();
-    message.success(
-      result.createdAt
-        ? `库存已更新，登记日期：${result.createdAt.slice(0, 10)}（北京时间）`
-        : '库存已更新，变动记录已保存',
-    );
   };
 
   const confirmOldUnit = async () => {
@@ -187,6 +192,13 @@ export default function BrandManagementPage() {
           <span>{name}</span>
         </span>
       ),
+    },
+    {
+      title: '期初总库存',
+      key: 'openingStock',
+      width: 160,
+      render: (_, brand) =>
+        brand.openingStockMg == null ? '待核对' : formatWeight(brand.openingStockMg),
     },
     {
       title: '当前库存重量',
@@ -260,24 +272,11 @@ export default function BrandManagementPage() {
           )}
           <Button
             type="link"
+            icon={<EditOutlined />}
             disabled={loading || !!error || !data.clock.synchronized || brand.stockMg === null}
-            onClick={() => openChangeModal(brand.name, 'increase')}
+            onClick={() => openChangeModal(brand)}
           >
-            <ArrowUpOutlined /> 增加
-          </Button>
-          <Button
-            type="link"
-            danger
-            disabled={
-              brand.stockMg === 0 ||
-              brand.stockMg === null ||
-              loading ||
-              !!error ||
-              !data.clock.synchronized
-            }
-            onClick={() => openChangeModal(brand.name, 'decrease')}
-          >
-            <ArrowDownOutlined /> 减少
+            修改总库存
           </Button>
           <Tooltip
             title={
@@ -322,7 +321,7 @@ export default function BrandManagementPage() {
           <div>
             <div className="brand-page-heading__eyebrow">INVENTORY · BRANDS</div>
             <h1>品牌管理</h1>
-            <p>管理白糖品牌，直接录入重量；默认 Kg，支持吨、斤、克自动换算。</p>
+            <p>维护品牌期初总库存；当前库存＝期初总库存＋入库－出库，出入库请到变动记录登记。</p>
           </div>
           <Button
             type="primary"
@@ -342,6 +341,14 @@ export default function BrandManagementPage() {
           <Alert showIcon type="error" message="无法连接本地数据服务" description={error} />
         )}
         <BusinessDateNotice clock={data.clock} />
+        {data.brands.some((brand) => brand.stockMg !== null && brand.openingStockMg === null) && (
+          <Alert
+            showIcon
+            type="warning"
+            message="部分品牌的期初总库存待核对"
+            description="旧数据无法推算出有效期初总库存；当前库存和历史记录已保留，请点击对应品牌的“修改总库存”录入正确期初数量。"
+          />
+        )}
         {hasLegacyData && (
           <Alert
             showIcon
@@ -402,11 +409,11 @@ export default function BrandManagementPage() {
             rowKey="name"
             columns={columns}
             dataSource={visibleBrands}
-            scroll={{ x: 1150 }}
+            scroll={{ x: 1310 }}
             pagination={{
-              defaultPageSize: 8,
+              defaultPageSize: 50,
               showSizeChanger: true,
-              pageSizeOptions: [8, 12, 20],
+              pageSizeOptions: [20, 50, 100],
               showTotal: (total, range) => `第 ${range[0]}–${range[1]} 个，共 ${total} 个`,
             }}
             locale={{ emptyText: '暂无品牌数据，请先添加品牌' }}
@@ -427,12 +434,12 @@ export default function BrandManagementPage() {
         className="brand-management-modal"
       >
         <p className="brand-modal__description">
-          可直接填写初始库存重量，填 0 表示先建品牌；大于 0 时自动登记一笔入库。
+          填写品牌期初总库存，默认单位为吨；不会生成入库记录，也不计入今日或本月入库。
         </p>
         <BusinessDateNotice clock={data.clock} mode="entry" />
         <Form<BrandFormValues>
           form={brandForm}
-          initialValues={{ initialQuantity: '0', unit: 'kg' }}
+          initialValues={{ initialQuantity: '0', unit: DEFAULT_WEIGHT_UNIT }}
           layout="vertical"
           requiredMark="optional"
         >
@@ -446,75 +453,43 @@ export default function BrandManagementPage() {
           >
             <Input size="large" maxLength={40} placeholder="例如：广西白糖" />
           </Form.Item>
-          <WeightFields name="initialQuantity" label="初始库存重量" allowZero />
+          <WeightFields name="initialQuantity" label="期初总库存重量" allowZero />
         </Form>
       </Modal>
 
       <Modal
         title={
           <div className="brand-change-modal__title">
-            {changeForm.getFieldValue('type') === 'decrease' ? (
-              <ArrowDownOutlined />
-            ) : (
-              <ArrowUpOutlined />
-            )}
-            调整品牌库存
+            <EditOutlined /> 修改期初总库存
           </div>
         }
-        open={changeModalOpen}
+        open={!!editingBrand}
         onCancel={closeChangeModal}
         onOk={submitChange}
-        okText="确认调整"
+        okText="保存总库存"
+        confirmLoading={submittingChange}
+        cancelButtonProps={{ disabled: submittingChange }}
+        closable={!submittingChange}
+        maskClosable={!submittingChange}
+        keyboard={!submittingChange}
         okButtonProps={{ disabled: loading || !!error || !data.clock.synchronized }}
         cancelText="取消"
         destroyOnHidden
         width={500}
         className="brand-management-modal"
       >
-        <p className="brand-modal__description">调整结果会同步更新品牌库存和变动记录。</p>
-        <BusinessDateNotice clock={data.clock} mode="entry" />
-        <Form<ChangeFormValues>
+        <p className="brand-modal__description">
+          品牌：{editingBrand?.name}
+          。修改后按“期初总库存＋入库－出库”重新计算当前库存，不新增出入库记录。
+        </p>
+        <Form<OpeningStockFormValues>
           form={changeForm}
-          initialValues={{ unit: 'kg' }}
+          initialValues={{ unit: DEFAULT_WEIGHT_UNIT }}
+          disabled={submittingChange}
           layout="vertical"
           requiredMark="optional"
         >
-          <Form.Item
-            label="变动类型"
-            name="type"
-            rules={[{ required: true, message: '请选择变动类型' }]}
-          >
-            <Radio.Group className="brand-direction-picker">
-              <Radio.Button value="increase">
-                <ArrowUpOutlined /> 增加库存
-              </Radio.Button>
-              <Radio.Button value="decrease">
-                <ArrowDownOutlined /> 减少库存
-              </Radio.Button>
-            </Radio.Group>
-          </Form.Item>
-          <Form.Item
-            label="品牌名称"
-            name="brand"
-            rules={[{ required: true, message: '请选择品牌' }]}
-          >
-            <Select
-              size="large"
-              placeholder="请选择品牌"
-              options={data.brands
-                .filter((brand) => brand.stockMg !== null)
-                .map((brand) => ({ label: brand.name, value: brand.name }))}
-            />
-          </Form.Item>
-          <WeightFields />
-          <Form.Item label="备注" name="note" rules={[{ max: 80, message: '备注最多 80 个字符' }]}>
-            <Input.TextArea
-              rows={3}
-              maxLength={80}
-              showCount
-              placeholder="例如：新品到货、门店出库（选填）"
-            />
-          </Form.Item>
+          <WeightFields name="quantity" label="期初总库存重量" allowZero />
         </Form>
       </Modal>
       <Modal

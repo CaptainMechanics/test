@@ -1,5 +1,10 @@
 import { Form, InputNumber, Select } from 'antd';
-import { WEIGHT_UNITS, toMilligrams, formatWeight } from '../../../shared/weight.mjs';
+import {
+  DEFAULT_WEIGHT_UNIT,
+  WEIGHT_UNITS,
+  toMilligrams,
+  formatWeight,
+} from '../../../shared/weight.mjs';
 import type { WeightUnit } from '../../../shared/weight.mjs';
 import './index.less';
 
@@ -13,13 +18,13 @@ export default function WeightFields({
   allowZero?: boolean;
 }) {
   const form = Form.useFormInstance();
-  const unit = (Form.useWatch('unit', form) || 'kg') as WeightUnit;
+  const unit = (Form.useWatch('unit', form) || DEFAULT_WEIGHT_UNIT) as WeightUnit;
   const quantity = Form.useWatch(name, form) as string | number | undefined;
-  let preview = '输入重量后自动换算，默认单位为 Kg';
+  let preview = '输入重量后自动换算，默认单位为吨';
   try {
     if (quantity !== undefined && quantity !== null && quantity !== '') {
       const mg = toMilligrams(quantity, unit);
-      preview = `折合 ${formatWeight(mg)} · ${formatWeight(mg, 't')} · ${formatWeight(mg, 'jin')}`;
+      preview = `折合 ${formatWeight(mg)} · ${formatWeight(mg, 'kg')} · ${formatWeight(mg, 'jin')}`;
     }
   } catch (error) {
     preview = (error as Error).message;

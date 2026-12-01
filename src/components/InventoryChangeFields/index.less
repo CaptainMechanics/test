@@ -1,0 +1,47 @@
+.inventory-change-fields__header,
+.inventory-change-fields__row {
+  display: grid;
+  grid-template-columns: minmax(110px, 1fr) minmax(0, 2fr) 40px;
+  gap: 12px;
+  align-items: start;
+}
+
+.inventory-change-fields__header {
+  margin-bottom: 8px;
+  color: #63738a;
+  font-size: 14px;
+}
+
+.inventory-change-fields__rows {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.inventory-change-fields__row .ant-form-item {
+  min-width: 0;
+  margin-bottom: 12px;
+}
+
+.inventory-change-fields__total {
+  margin: 12px 0 0;
+  color: #718096;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.inventory-change-fields__total--error {
+  color: #d86561;
+}
+
+@media (max-width: 480px) {
+  .inventory-change-fields__header,
+  .inventory-change-fields__row {
+    grid-template-columns: minmax(90px, 1fr) minmax(0, 1.4fr) 32px;
+    gap: 8px;
+  }
+
+  .inventory-change-fields__row > .ant-btn {
+    width: 32px;
+    padding-inline: 0;
+  }
+}

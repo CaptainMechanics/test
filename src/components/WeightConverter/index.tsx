@@ -1,12 +1,17 @@
 import { CalculatorOutlined } from '@ant-design/icons';
 import { Alert, Button, Descriptions, InputNumber, Modal, Select, Space } from 'antd';
 import { useState } from 'react';
-import { WEIGHT_UNITS, toMilligrams, milligramsToDecimal } from '../../../shared/weight.mjs';
+import {
+  DEFAULT_WEIGHT_UNIT,
+  WEIGHT_UNITS,
+  toMilligrams,
+  milligramsToDecimal,
+} from '../../../shared/weight.mjs';
 import type { WeightUnit } from '../../../shared/weight.mjs';
 
 export function WeightConversionPanel() {
   const [amount, setAmount] = useState<string | null>('1');
-  const [unit, setUnit] = useState<WeightUnit>('kg');
+  const [unit, setUnit] = useState<WeightUnit>(DEFAULT_WEIGHT_UNIT);
   let mg: number | null = null;
   let error = '';
   try {

@@ -131,14 +131,14 @@ test(
     const addedChange = await api(
       '/api/changes',
       'POST',
-      { brand: '网络校时测试品牌', type: 'increase', quantity: 12 },
+      { brand: '网络校时测试品牌', type: 'increase', quantity: 12, unit: 'kg' },
       201,
     );
     assert.ok(addedChange.createdAt.startsWith('2026-12-01 '));
     await api(
       '/api/changes',
       'POST',
-      { brand: '网络校时测试品牌', type: 'decrease', quantity: 5 },
+      { brand: '网络校时测试品牌', type: 'decrease', quantity: 5, unit: 'kg' },
       201,
     );
     inventory = await api('/api/inventory');
@@ -184,6 +184,16 @@ test(
       '/api/changes',
       'POST',
       { brand: '网络校时测试品牌', type: 'increase', quantity: 100 },
+      503,
+    );
+    await api(
+      '/api/changes/batch',
+      'POST',
+      {
+        brand: '网络校时测试品牌',
+        type: 'increase',
+        entries: [{ quantity: '1', note: '离线不应保存' }, { quantity: '2' }],
+      },
       503,
     );
     inventory = await api('/api/inventory');

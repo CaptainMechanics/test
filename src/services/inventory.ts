@@ -1,14 +1,28 @@
 import { useEffect, useState } from 'react';
+import { DEFAULT_WEIGHT_UNIT } from '../../shared/weight.mjs';
 import type { WeightUnit } from '../../shared/weight.mjs';
 export type { WeightUnit } from '../../shared/weight.mjs';
 
 export type InventoryDirection = 'increase' | 'decrease';
+
+export type InventoryChangeEntry = {
+  quantity?: string | number | null;
+  note?: string;
+};
+
+export type InventoryChangeFormValues = {
+  brand: string;
+  type: InventoryDirection;
+  unit: WeightUnit;
+  entries: InventoryChangeEntry[];
+};
 
 export type InventoryBrand = {
   id: string;
   name: string;
   stock: number;
   stockMg: number | null;
+  openingStockMg: number | null;
   createdAt: string;
 };
 
@@ -42,6 +56,7 @@ export type InventoryData = {
   records: InventoryRecord[];
   clock: InventoryClock;
   weightSchemaVersion: number;
+  openingSchemaVersion: number;
 };
 
 type MutationResult = { ok: true; createdAt?: string } | { ok: false; message: string };
@@ -57,6 +72,7 @@ function emptyInventoryData(): InventoryData {
     brands: [],
     records: [],
     weightSchemaVersion: 1,
+    openingSchemaVersion: 1,
     clock: {
       synchronized: false,
       status: 'unavailable',
@@ -124,7 +140,7 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 async function loadInventoryData(): Promise<InventoryData> {
   const data = await requestJson<InventoryData>('/api/inventory');
-  if (!data.clock || data.weightSchemaVersion !== 1) {
+  if (!data.clock || data.weightSchemaVersion !== 1 || data.openingSchemaVersion !== 1) {
     throw new Error('本地数据服务版本过旧，请先关闭旧服务，再重新启动程序。');
   }
   if (typeof window === 'undefined') return data;
@@ -219,13 +235,21 @@ async function mutate(path: string, method: string, payload: object): Promise<Mu
 export function addInventoryBrand(
   name: string,
   initialQuantity: string | number = 0,
-  unit: WeightUnit = 'kg',
+  unit: WeightUnit = DEFAULT_WEIGHT_UNIT,
 ): Promise<MutationResult> {
   return mutate('/api/brands', 'POST', { name: name.trim(), initialQuantity, unit });
 }
 
 export function deleteInventoryBrand(id: string): Promise<MutationResult> {
   return mutate('/api/brands', 'DELETE', { id });
+}
+
+export function updateBrandOpeningStock(
+  id: string,
+  quantity: string | number,
+  unit: WeightUnit,
+): Promise<MutationResult> {
+  return mutate('/api/brands/opening-stock', 'PATCH', { id, quantity, unit });
 }
 
 export function registerInventoryChange(input: {
@@ -236,6 +260,23 @@ export function registerInventoryChange(input: {
   note?: string;
 }): Promise<MutationResult> {
   return mutate('/api/changes', 'POST', input);
+}
+
+export function registerInventoryChanges(
+  input: InventoryChangeFormValues,
+): Promise<MutationResult> {
+  return mutate('/api/changes/batch', 'POST', input);
+}
+
+export function editInventoryRecord(input: {
+  id: string;
+  brand: string;
+  type: InventoryDirection;
+  quantity: string | number;
+  unit: WeightUnit;
+  note?: string;
+}): Promise<MutationResult> {
+  return mutate('/api/changes', 'PATCH', input);
 }
 
 export function confirmInventoryWeightUnit(
