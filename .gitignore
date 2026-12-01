@@ -6,3 +6,6 @@ src/.umi-production/
 .env.*.local
 coverage/
 *.log
+/.tmp/
+/data/
+/release/
